@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DOOH Player - Live Telemetry</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            background-color: #000;
+            overflow: hidden;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+        }
+        #player {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <video id="player" autoplay muted playsinline preload="auto">
+        <source src="assets/creative.mp4" type="video/mp4">
+        Browser Anda tidak mendukung pemutaran video.
+    </video>
+
+    <script>
+        // ==========================================
+        // KONFIGURASI UTAMA
+        // ==========================================
+        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzUiStOnfFJfTvV3gjrQcZ2x5Zt150KUZEIF73OrsMito9EPBqP_QjJInpRl1M826Er/exec';
+        
+        // Mengambil ID layar dari URL parameter (?screen=NAMA_LAYAR), default jika kosong:
+        const urlParams = new URLSearchParams(window.location.search);
+        const SCREEN_ID = urlParams.get('screen') || 'DOOH_TEST_SCREEN_01';
+        const CREATIVE_NAME = 'creative.mp4';
+
+        const video = document.getElementById('player');
+        let playLogged = false;
+
+        // Format waktu lokal presisi (YYYY-MM-DD HH:mm:ss)
+        function getFormattedTimestamp() {
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+            const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+            return `${date} ${time}`;
+        }
+
+        // Backup lokal di browser sebagai jaring pengaman
+        function saveToLocalBackup(payload) {
+            try {
+                let logs = JSON.parse(localStorage.getItem('dooh_playlogs') || '[]');
+                logs.push(payload);
+                // Batasi maksimal 500 log terakhir di localStorage agar memori tidak penuh
+                if (logs.length > 500) logs.shift();
+                localStorage.setItem('dooh_playlogs', JSON.stringify(logs));
+            } catch (e) {
+                console.warn('[Backup Lokal] Gagal menyimpan:', e);
+            }
+        }
+
+        // Kirim Log Real-Time ke Google Sheets
+        function sendRealtimeLog(timestamp) {
+            const payload = {
+                screen_id: SCREEN_ID,
+                creative: CREATIVE_NAME,
+                event: 'PLAYBACK_START',
+                timestamp: timestamp,
+                user_agent: navigator.userAgent
+            };
+
+            // Simpan backup lokal terlebih dahulu
+            saveToLocalBackup(payload);
+
+            if (!GOOGLE_SCRIPT_URL || GOOGLE_SCRIPT_URL.includes('PASTE_URL')) {
+                console.warn('[Telemetry] URL Google Apps Script belum diisi!');
+                return;
+            }
+
+            // Menggunakan mode 'no-cors' & 'text/plain' agar tidak diblokir preflight browser
+            fetch(GOOGLE_SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: {
+                    'Content-Type': 'text/plain;charset=utf-8'
+                },
+                body: JSON.stringify(payload)
+            })
+            .then(() => {
+                console.log(`[Telemetry Sent] ${timestamp} | Screen: ${SCREEN_ID}`);
+            })
+            .catch(err => {
+                console.error('[Telemetry Error] Gagal kirim ke Spreadsheet:', err);
+            });
+        }
+
+        // Event saat video mulai berputar
+        video.addEventListener('playing', () => {
+            if (!playLogged) {
+                const timestamp = getFormattedTimestamp();
+                sendRealtimeLog(timestamp);
+                playLogged = true;
+            }
+        });
+
+        // Reset flag dan loop ulang saat video selesai
+        video.addEventListener('ended', () => {
+            playLogged = false;
+            video.play().catch(err => console.error('[Player] Gagal replay auto:', err));
+        });
+
+        // Penanganan error pemutaran
+        video.addEventListener('error', (e) => {
+            console.error('[Player Error] Gagal memuat video:', e);
+        });
+    </script>
+</body>
+</html>
