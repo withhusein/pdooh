@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DOOH Player - Multi Location & Material</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            background-color: #000;
+            overflow: hidden;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+        }
+        #player {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Tag video kosong tanpa tag source statis -->
+    <video id="player" autoplay muted playsinline preload="auto"></video>
+
+    <script>
+        // ==========================================
+        // KONFIGURASI UTAMA
+        // ==========================================
+        const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzUiSt0nfFJfTvV3gjrQcZ2x5Zt150KUZEIF730rsMito9EPBqP_QjJInpRl1M826Er/exec';
+        
+        // Membaca parameter dari URL secara dinamis (?screen=...&materi=...)
+        const urlParams = new URLSearchParams(window.location.search);
+        const SCREEN_ID = urlParams.get('screen') || 'DOOH_TEST_SCREEN_01';
+        const CREATIVE_NAME = urlParams.get('materi') || 'creative-GBK.mp4'; 
+
+        const video = document.getElementById('player');
+        
+        // Memuat file video secara dinamis dari folder assets berdasarkan parameter URL
+        video.src = `assets/${CREATIVE_NAME}`;
+
+        let playLogged = false;
+
+        function getFormattedTimestamp() {
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+            const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+            return `${date} ${time}`;
+        }
+
+        function sendRealtimeLog(timestamp) {
+            const payload = {
+                screen_id: SCREEN_ID,
+                creative: CREATIVE_NAME, // Membawa nama materi dinamis sesuai URL
+                event: 'PLAYBACK_START',
+                timestamp: timestamp,
+                user_agent: `${window.innerWidth}x${window.innerHeight} | ${navigator.userAgent}`
+            };
+
+            if (!GOOGLE_SCRIPT_URL || GOOGLE_SCRIPT_URL.includes('PASTE_URL')) {
+                console.warn('[Telemetry] URL Google Apps Script belum diisi!');
+                return;
+            }
+
+            fetch(GOOGLE_SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(payload)
+            })
+            .then(() => {
+                console.log(`[Telemetry Sent] ${timestamp} | Screen: ${SCREEN_ID} | Materi: ${CREATIVE_NAME}`);
+            })
+            .catch(err => {
+                console.error('[Telemetry Error] Gagal kirim ke Spreadsheet:', err);
+            });
+        }
+
+        video.addEventListener('playing', () => {
+            if (!playLogged) {
+                const timestamp = getFormattedTimestamp();
+                sendRealtimeLog(timestamp);
+                playLogged = true;
+            }
+        });
+
+        video.addEventListener('ended', () => {
+            playLogged = false;
+            video.play().catch(err => console.error('[Player] Gagal replay auto:', err));
+        });
+
+        video.addEventListener('error', (e) => {
+            console.error(`[Player Error] Gagal memuat assets/${CREATIVE_NAME}:`, e);
+        });
+    </script>
+</body>
+</html>
